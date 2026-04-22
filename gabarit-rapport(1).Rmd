@@ -1,0 +1,600 @@
+---
+title: "Projet Info-Stat UE MI0A403T"
+author: "Ayachi Ramzi Mohamed (33,33%), Mageda Alassabi (33,33%), Manal Badaoui (33,33%)"
+date: ""
+output: 
+  html_document: 
+    toc: yes
+    number_sections: yes
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Base de données
+## Diagramme d’activité
+
+![](diag_dactf.svg)
+
+## Construction de la base de données
+
+Nous avons construit une base de données relationnelle sous SQLite nommée `pollution_occitanie.db` à l’aide du langage Python.
+
+Cette base repose sur trois sources de données : 
+
+- données socio-économiques des communes  
+- données géographiques et climatiques  
+- données de pollution journalière  
+
+Ces 3 fichiers sont lus avec le module csv  :
+
+``` python
+with open("nom du fichier.csv", newline="", encoding="UTF-8") as f:
+  r = csv.reader(f, delimiter="'") </div>
+```
+
+Ces données ont été intégrées dans trois tables principales avec :
+
+```python
+for row in r:   
+ cursor.execute("INSERT INTO socio Values (?,?,?,?,?,?,?,?), row") </div>
+```
+
+- **socio : ** informations socio-économiques (niveau de vie médian, population, logements)  
+
+- **geo_climat : **  caractéristiques géographiques et climatiques (densité, altitude, conditions météorologiques)  
+
+- **pollution : ** mesures journalières de pollution (type de polluant, valeur, date)  
+
+### Organisation de la base
+
+La clé primaire utilisée est `code_insee_com`⁠, qui identifie chaque commune de manière unique. cette clé est utilisée comme clé étrangère pour relier les tables entre elles.
+
+Ces **clés étrangères** ont été mises en place afin de garantir l’intégrité des données et permettre les jointures entre les tables.
+
+Ce qui est indiqué dans notre code SQL : 
+```python
+
+CREATE TABLE IF NIT EXISTS geo_climat  
+code_insee_com TEXT PRIMARY KEY
+FOREIGN KEY (code_insee_com)
+  REFERENCES socio(code_insee_com)
+  ON DELETE CASCADE </div>
+```
+
+On a utilisé `ON DELETE CASCADE` en cas de suppression d'une valeur dans la table socio ça sera supprimer automatiquement dans géo_climat et pollution (tables reliées)
+
+Une clé primaire artificielle `id_pollution`⁠ a été ajoutée à la table **pollution**, car aucune variable ne permettait d’identifier chaque observation de manière unique.
+
+## Extractions de tables depuis la base de données
+
+Dans cette partie, nous avons extrait et construit plusieurs tables à partir de la base de données afin de préparer les analyses statistiques, en utilisant des requêtes SQL avec des opérations d’agrégation (`AVG`, `GROUP BY`) et de jointure (`JOIN`).
+
+### Création des tables analytiques
+
+- **pollution_moy_commune_annee**  
+  - calcule la pollution moyenne par commune, par type de polluant et par année  
+  - utilise la fonction `AVG()` avec la clause `GROUP BY`  
+  - permet de réduire le volume des données journalières et leur variabilité  
+  
+CREATE TABLE pollution_moy_commune_annee AS
+SELECT code_insee_com, nom_poll, annee,
+       AVG(valeur_poll) AS moy_valeur_poll
+FROM pollution
+GROUP BY code_insee_com, nom_poll, annee;
+""")
+Cette requête permet de créer une table pollution_moy_commune_annee à partir de la table pollution. Elle calcule la valeur moyenne du polluant (AVG(valeur_poll)) pour chaque combinaison de commune (code_insee_com), de type de polluant (nom_poll) et d’année (annee).
+
+La clause GROUP BY est utilisée pour regrouper les observations selon ces trois variables, afin d’obtenir une moyenne de pollution par commune, par polluant et par année.
+
+
+- **pollution_moy_dep_annee**  
+  - calcule la pollution moyenne par département et par année  
+  - permet d’obtenir une vision globale  
+  - facilite la comparaison entre les territoires  
+
+- **table_analyse**  
+
+```python
+CASE 
+      WHEN g.densite < 50 THEN 'faible'
+      WHEN g.densite < 200 THEN 'moyenne'
+      ELSE 'forte'
+    END AS densite_cat,
+
+CASE 
+      WHEN s.niveau_vie_median_2021 < 18000 THEN 'faible'
+      WHEN s.niveau_vie_median_2021 < 25000 THEN 'moyen'
+      ELSE 'élevé'
+    END AS niveau_vie_cat
+FROM socio s
+LEFT JOIN geo_climat g
+    ON g.code_insee_com = s.code_insee_com
+LEFT JOIN pollution_moy_commune_annee pm
+    ON pm.code_insee_com = s.code_insee_com;
+```
+
+
+Table analyse est une table finale regroupant toutes les variables utiles à l’analyse, et obtenue grâce à des jointures (`LEFT JOIN`) entre les tables `socio`, `geo_climat` et `pollution_moy_commune_annee`. Le `LEFT JOIN` permet de conserver toutes les communes, même en présence de données manquantes.
+  
+Les instructions `CASE WHEN` permettent de créer deux nouvelles variables qualitatives à partir de variables quantitatives existantes.
+
+- La première variable, densite_cat, est construite à partir de la densité de population (g.densite). Elle permet de classer les communes en trois catégories :
+
+faible si la densité est inférieure à 50,
+
+moyenne si elle est comprise entre 50 et 200,
+
+forte si elle est supérieure ou égale à 200.
+
+- La seconde variable, niveau_vie_cat, est construite à partir du niveau de vie médian (s.niveau_vie_median_2021). Elle classe les communes en trois groupes :
+
+faible pour un niveau de vie inférieur à 18 000,
+
+moyen pour un niveau compris entre 18 000 et 25 000,
+
+élevé au-delà de 25 000.
+
+Ces transformations permettent de convertir des variables quantitatives en variables qualitatives ordinales, facilitant ainsi certaines analyses statistiques, notamment les comparaisons entre groupes à l’aide de graphiques comme les boxplots.
+
+
+### Variables présentes dans `table_analyse`
+
+- **Quantitatives :** densité, niveau de vie médian, altitude, pollution  
+- **Qualitatives :** département, type de polluant  
+- **Variables construites :**  
+  - `densite_cat` (faible, moyenne, forte)  
+  - `niveau_vie_cat` (faible, moyen, élevé)  
+
+
+### Export des données
+
+Les tables ont été exportées au format CSV afin d’être utilisées dans R :
+
+- `table_analyse.csv`  
+- `pollution_moy_dep_annee.csv`  
+- `pollution_moy_commune_annee.csv`  
+
+On a utiliser la fonction 
+``` python
+def export_table_to_csv(table_name, csv_name):
+    cursor.execute(f"SELECT * FROM {table_name};")
+    rows = cursor.fetchall()
+
+    cursor.execute(f"PRAGMA table_info({table_name});")
+    #PRAGMA table_info elle sert a retourner des informations sur chaque colonne de la table 
+    cols = [c[1] for c in cursor.fetchall()]
+
+    with open(csv_name, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(cols)
+        w.writerows(rows)
+```
+
+Cette fonction export_table_to_csv permet d’exporter le contenu d’une table SQLite vers un fichier CSV. Elle commence par récupérer toutes les lignes de la table avec la requête `SELECT *`, stockées dans la variable rows.
+
+Ensuite, la commande PRAGMA table_info est utilisée pour obtenir les noms des colonnes, qui sont stockés dans la liste cols afin de créer l’en-tête du fichier CSV.
+
+La fonction ouvre ensuite un fichier en mode écriture et utilise csv.writer pour écrire les données.
+
+
+# Statistique descriptive
+
+## Identification de problématiques statistiques
+
+Dans cette partie, nous proposons cinq problématiques permettant de mobiliser les principaux outils de la statistique descriptive, notamment les analyses univariées et bivariées. Ces problématiques visent à étudier les variations du niveau de pollution en fonction de différentes variables, ainsi qu’à analyser les relations entre ces variables.
+
+### Problématique 1 : Analyse de l'influence de la densité urbaine sur la pollution atmosphérique (Cas du NO2)
+#### Sous-problématiques
+- Relation entre densite urbaine et pollution u NO2
+- Corrélation linéaire globale (Densité vs NO2)
+- Analyse des écarts entre départements
+
+#### Méthode
+Les données sont d’abord préparées en sélectionnant le polluant NO2 et en nettoyant les valeurs manquantes.  
+La relation entre densité et pollution est analysée à l’aide d’un nuage de points, d’une droite de régression et du coefficient de corrélation de Pearson.  
+Enfin, des boxplots permettent de comparer les niveaux de NO2 entre les départements.
+
+
+### Problématique 2 : Le niveau moyen de pollution varie-t-il selon les années observées ?
+#### Sous-problématiques
+- La pollution moyenne évolue-t-elle au cours du temps ?  
+- Les distributions de pollution sont-elles similaires d’une année à l’autre ?  
+- Certaines années présentent-elles plus de dispersion ou de valeurs extrêmes ? 
+
+#### Méthode
+Nous analysons la variable quantitative *moy_valeur_poll* en fonction de la variable *annee*.  
+Une analyse `bivariée` est réalisée à l’aide d’un nuage de points complété par une droite de régression, ainsi que par le calcul du coefficient de corrélation de Pearson afin de mesurer l’intensité du lien.  
+Cette analyse est complétée par un boxplot permettant de comparer les distributions de la pollution selon les départements et d’identifier les écarts ainsi que la dispersion des valeurs.
+
+### Problématique 3 : Le niveau de vie médian influence-t-il le niveau de pollution ?
+#### Sous-problématiques
+- Existe-t-il une relation entre le niveau de vie médian et la pollution ?  
+- Cette relation est-elle significative ?  
+- Le niveau de vie permet-il d’expliquer la pollution ? 
+
+#### Méthode
+Nous analysons la relation entre *niveau_vie_median_2021* et *moy_valeur_poll*, qui sont deux variables quantitatives. Une analyse `bivariée` est réalisée à l’aide d’un nuage de points afin de visualiser la relation entre les deux variables.
+Un test de corrélation est utilisé pour mesurer l’intensité de cette relation. Enfin, une régression linéaire simple permet d’évaluer le pouvoir explicatif du niveau de vie médian sur la pollution.
+
+### Problématique 4 : Dans quelle mesure les caractéristiques socio-économiques et géographiques des communes permettent-elles d’expliquer les variations du niveau de pollution de l’air ?
+#### Sous-problématiques
+- La pollution varie-t-elle selon le type de polluant ?  
+- La densité de population influence-t-elle la pollution ?  
+- Existe-t-il des différences entre les départements ?  
+- Les variables combinées permettent-elles d’expliquer la pollution ?  
+
+#### Méthode
+Nous réalisons une analyse globale en étudiant la variable quantitative *moy_valeur_poll* en fonction de plusieurs variables explicatives. Une analyse `univariée` est d’abord réalisée à l’aide d’un histogramme afin d’observer la distribution de la pollution.
+Ensuite, des analyses bivariées sont réalisées à l’aide de boxplots (variables qualitatives) et d’un nuage de points (variables quantitatives). Enfin, une régression linéaire multiple est utilisée afin d’évaluer l’effet combiné de la densité, du niveau de vie médian et de l’altitude sur la pollution.
+
+## Réponses aux problématiques identifiées
+### Chargement des données
+
+```{r}
+df <- read.csv("table_analyse.csv")
+
+df$densite <- as.numeric(df$densite)
+df$moy_valeur_poll <- as.numeric(df$moy_valeur_poll)
+df$niveau_vie_median_2021 <- as.numeric(df$niveau_vie_median_2021)
+df$alti_med <- as.numeric(df$alti_med)
+
+df_clean <- df[complete.cases(df), ]
+```
+Dans cette étape, nous avons chargé la table d’analyse puis converti les variables d’intérêt en format numérique afin de pouvoir réaliser les traitements statistiques. Nous avons ensuite nettoyé les données en supprimant les observations comportant des valeurs manquantes, ce qui nous permet d’obtenir un jeu de données cohérent et exploitable pour les analyses.
+
+### Nature des variables utilisées 
+Nous distinguons trois types de variables :
+
+- **variables quantitatives continue - ** 
+
+    moy_valeur_poll (variable expliquée)
+    
+    densite
+    
+    niveau_vie_median_2021
+    
+    alti_med
+- **variables qualitatives nominales - ** 
+
+    nom_poll
+    
+    dep_nom
+    
+- **variables qualitatives ordinales - ** 
+
+    niveau_vie_cat
+    
+    densite_cat
+
+### Problématique 1 : Analyse de l'influence de la densité urbaine sur la pollution atmosphérique (Cas du NO2)
+
+#### Interprétation des sous-problématiques
+- **Sous-problématique 1 : Existe-t-il une relation entre densité et pollution au NO2 ?** 
+
+```{r}
+df_no2 <- subset(df, nom_poll == "NO2")
+
+# Nettoyage : garder seulement les lignes exploitables
+df_no2 <- df_no2[
+  is.finite(df_no2$densite) &
+    is.finite(df_no2$moy_valeur_poll),
+]
+
+# Vérifications descriptives
+nrow(df_no2)
+summary(df_no2$densite)
+summary(df_no2$moy_valeur_poll)
+
+# Graphique principal : densité vs NO2
+plot(df_no2$densite, df_no2$moy_valeur_poll,
+     main = "Relation entre densite urbaine et pollution au NO2",
+     xlab = "Densite de population",
+     ylab = "Concentration moyenne de NO2",
+     pch = 16,
+     col = "blue")
+
+# Droite de régression
+modele_no2 <- lm(moy_valeur_poll ~ densite, data = df_no2)
+abline(modele_no2, col = "red", lwd = 2)
+
+```
+
+**Observation :**
+Le graphique met en évidence une relation positive entre la densité de population et la concentration moyenne de NO2, comme le montre la pente croissante de la droite de régression.
+Cependant, la dispersion importante des points indique que cette relation reste modérée. Pour une même densité, les niveaux de pollution varient fortement. Cela suggère que la densité n’explique pas à elle seule les concentrations de NO2.
+
+
+- **Sous-problématique 2 : Corrélation linéaire globale (Densité vs NO2)**
+
+```{r}
+plot(df_no2$densite, df_no2$moy_valeur_poll,
+     log = "x",
+     main = "Correlation globale entre densite et NO2",
+     xlab = "Densite de population (echelle log)",
+     ylab = "Concentration moyenne de NO2",
+     pch = 16,
+     col = "blue")
+
+modele_global <- lm(moy_valeur_poll ~ densite, data = df_no2)
+abline(modele_global, col = "red", lwd = 2)
+```
+
+**Observation :**
+
+Le nuage de point met en évidence une **relation positive entre la densité de population et la concentration de NO2**. Les communes les plus denses présentent globalement des niveaux de pollution plus élevés.  
+
+La ligne horizontale indique le seuil de référence, au-delà duquel les dépassements sont plus fréquents dans les zones à forte densité.  
+
+Cependant, la dispersion des points reste importante, ce qui traduit une **corrélation modérée** et suggère que la densité n’explique pas entièrement les variations de NO2.
+
+- **Sous-problématique 3 : Analyse des écarts entre départements**
+```{r}
+library(ggplot2)
+
+ggplot(df_no2, aes(x = dep_nom, y = moy_valeur_poll)) +
+  geom_boxplot(fill = "lightblue") +
+  labs(title = "Distribution du NO2 par departement",
+       x = "Departement",
+       y = "Concentration moyenne de NO2") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+**Observation :**
+
+Le boxplot met en évidence une **variabilité des niveaux de NO2 selon les départements**. Certains territoires, comme les Pyrénées-Orientales ou l’Hérault, présentent des médianes plus élevées, traduisant une pollution plus importante.  
+
+Les écarts interquartiles et la présence de valeurs extrêmes indiquent également une **hétérogénéité des distributions** entre départements.  
+
+Ainsi, le facteur géographique apparaît comme un **élément explicatif pertinent**, bien que non suffisant à lui seul pour expliquer l’ensemble des variations observées.
+
+**Conclusion :**
+
+L’analyse met en évidence une **relation positive entre la densité de population et les niveaux de NO2**, suggérant que les zones les plus urbanisées sont globalement plus exposées à la pollution atmosphérique.  
+
+Toutefois, la dispersion importante des données indique que cette relation reste **modérée**, et que la densité n’explique pas à elle seule les variations observées.  
+
+Les différences entre départements confirment également l’importance du **contexte géographique et local** dans la distribution de la pollution.  
+
+Ainsi, la pollution au NO2 apparaît comme un phénomène **complexe et multifactoriel**, influencé à la fois par l’urbanisation et par d’autres facteurs environnementaux et anthropiques.
+
+### Problématique 2 : Le niveau moyen de pollution varie-t-il selon les années observées ?
+
+#### Interprétation des sous-problématiques
+- **Sous-problématique 1 : La pollution moyenne évolue-t-elle selon les années ?**  
+
+```{r}
+stats_par_annee <- aggregate(moy_valeur_poll ~ annee,
+                             data = df_clean,
+                             function(x) c(
+                               moyenne = mean(x),
+                               mediane = median(x),
+                               ecart_type = sd(x)
+                             ))
+
+stats_par_annee <- do.call(data.frame, stats_par_annee)
+
+colnames(stats_par_annee) <- c("annee", "moyenne", "mediane", "ecart_type")
+
+print(stats_par_annee)
+```
+
+**Observation :**
+
+L’analyse des moyennes annuelles montre des valeurs relativement proches :  
+2022 (22.12), 2023 (21.50), 2024 (21.28), 2025 (21.84) et 2026 (22.72).  
+
+Ces résultats indiquent une **absence de tendance significative** à la hausse ou à la baisse, ce qui traduit une **stabilité du niveau moyen de pollution** au cours de la période étudiée.
+
+- **Sous-problématique 2 : Les distributions de pollution sont-elles comparables d’une année à l’autre ?** 
+```{r}
+boxplot(moy_valeur_poll ~ annee,
+        data = df_clean,
+        main = "Distribution de la pollution selon l'année",
+        xlab = "Année",
+        ylab = "Pollution moyenne",
+        col = "lightblue")
+```
+
+**Observation :**
+
+Les médianes sont globalement proches (entre 12 et 15 pour 2022–2025), à l’exception de 2026 où elle est plus élevée (19.12).  
+
+Les boxplots confirment cette observation avec des distributions similaires en termes de position centrale, bien que l’année 2026 présente un niveau légèrement supérieur.  
+
+Cela suggère des **distributions globalement homogènes**, avec une légère variation récente.
+
+
+- **Sous-problématique 3 : Certaines années présentent-elles plus de dispersion ou de valeurs extrêmes ?**  
+
+**Observation :**
+
+Les écarts-types sont élevés pour toutes les années (entre 18.41 et 21.96), ce qui indique une **forte dispersion des données**.  
+
+De plus, les boxplots mettent en évidence la présence de nombreux **outliers**, notamment en 2022 et 2026, avec des valeurs très élevées.  
+
+Cela traduit une **variabilité importante intra-annuelle** des niveaux de pollution.
+
+**Conclusion :**
+
+L’étude met en évidence une **absence d’évolution marquée de la pollution au cours du temps**, les niveaux moyens restant globalement proches d’une année à l’autre.  
+
+Néanmoins, la présence d’une **dispersion importante et de valeurs extrêmes** indique une forte variabilité des niveaux de pollution selon les observations.  
+
+Ainsi, le facteur temporel ne semble pas suffisant pour expliquer les variations observées, ce qui suggère l’intervention d’autres variables explicatives.
+
+### Problématique 3 : Le niveau de vie médian influence-t-il le niveau de pollution ?
+
+#### Interprétation des sous-problématiques
+- **Sous-problématique 1 : Existe-t-il une relation entre le niveau de vie médian et la pollution ?**  
+
+```{r}
+df$niveau_vie_cat <- cut(
+  df$niveau_vie_median_2021,
+  breaks = quantile(df$niveau_vie_median_2021,
+                    probs = c(0, 1/3, 2/3, 1),
+                    na.rm = TRUE),
+  include.lowest = TRUE,
+  labels = c("faible", "moyen", "élevé")
+)
+
+boxplot(moy_valeur_poll ~ niveau_vie_cat,
+        data = df_clean,
+        main = "Pollution selon le niveau de vie",
+        xlab = "Niveau de vie",
+        ylab = "Pollution moyenne",
+        col = "purple")
+
+plot(df_clean$niveau_vie_median_2021,
+     df_clean$moy_valeur_poll,
+     main = "Relation entre niveau de vie et pollution",
+     xlab = "Niveau de vie médian",
+     ylab = "Pollution moyenne",
+     pch = 16,
+     col = "blue")
+
+abline(lm(moy_valeur_poll ~ niveau_vie_median_2021, data = df_clean),
+       col = "red", lwd = 2)
+``` 
+
+**Observation :**
+
+Le boxplot met en évidence une légère augmentation de la médiane de la pollution entre les catégories *faible*, *moyen* et *élevé*. La catégorie « élevé » présente également une dispersion plus importante, suggérant une variabilité plus forte des niveaux de pollution.  
+
+Cependant, les distributions se chevauchent largement entre les groupes, ce qui limite la mise en évidence d’un effet net du niveau de vie.  
+
+Le nuage de points confirme cette observation, avec une forte dispersion des données et l’absence de structure linéaire claire, malgré une très légère tendance croissante.
+
+- **Sous-problématique 2 : Cette relation est-elle significative ?**  
+```{r}
+cor.test(df_clean$niveau_vie_median_2021,
+         df_clean$moy_valeur_poll)
+```
+
+**Observation :**
+
+Le test de corrélation de Pearson donne un coefficient **r = 0.053**, indiquant une relation très faible.  
+La p-value associée (**p = 0.2104**) est supérieure au seuil de 5 %, ce qui signifie que la relation n’est pas statistiquement significative.  
+
+Ainsi, il n’est pas possible de conclure à l’existence d’une relation linéaire entre le niveau de vie médian et la pollution.
+
+- **Sous-problématique 3 : Le niveau de vie permet-il d’expliquer la pollution ?**  
+```{r}
+modele_nv <- lm(moy_valeur_poll ~ niveau_vie_median_2021,
+                data = df_clean)
+
+summary(modele_nv)
+```
+
+**Observation :**
+
+Le modèle de régression linéaire simple présente un coefficient de détermination très faible (**R² = 0.00283**), ce qui signifie que moins de 1 % de la variabilité de la pollution est expliquée par le niveau de vie médian.  
+
+De plus, le coefficient associé à la variable explicative n’est pas significatif (p-value = 0.2104), ce qui confirme la faible capacité explicative du modèle.
+
+
+**Conclusion :**
+
+Les analyses montrent une **absence de relation significative entre le niveau de vie médian et la pollution**.  
+
+Malgré une légère tendance observée sur les graphiques, le coefficient de corrélation proche de zéro et le très faible R² indiquent que le niveau de vie n’explique pas la variabilité de la pollution.  
+
+Ainsi, la pollution semble dépendre d’autres facteurs, notamment environnementaux ou liés aux activités humaines.
+
+### Problématique 4 : Dans quelle mesure les caractéristiques socio-économiques et géographiques des communes permettent-elles d’expliquer les variations du niveau de pollution de l’air ?
+
+#### Interprétation des sous-problématiques
+- **Sous-problématique 1 : La pollution varie-t-elle selon le type de polluant ?**
+```{r}
+hist(df_clean$moy_valeur_poll,
+     main = "Distribution de la pollution",
+     xlab = "Pollution moyenne",
+     col = "lightblue")
+
+boxplot(moy_valeur_poll ~ nom_poll,
+        data = df_clean,
+        main = "Pollution selon le type de polluant",
+        xlab = "Type de polluant",
+        ylab = "Pollution moyenne",
+        col = "green")
+```
+
+**Observation :**
+
+L’histogramme met en évidence une distribution **asymétrique à droite**, avec une concentration des valeurs faibles et la présence de **valeurs extrêmes**, traduisant une forte dispersion.
+
+Le boxplot montre des **différences de médiane et de dispersion** entre les polluants. Certains présentent des niveaux plus élevés et une variabilité importante, indiquant que le type de polluant influence significativement la pollution.
+
+- **Sous-problématique 2 : La densité de population influence-t-elle le niveau de pollution ?**
+```{r}
+boxplot(moy_valeur_poll ~ densite_cat,
+        data = df_clean,
+        main = "Pollution selon la catégorie de densité",
+        xlab = "Catégorie de densité",
+        ylab = "Pollution moyenne",
+        col = "orange")
+
+plot(df_clean$densite, df_clean$moy_valeur_poll,
+     main = "Relation entre densité et pollution",
+     xlab = "Densité de population",
+     ylab = "Pollution moyenne",
+     pch = 16,
+     col = "blue")
+
+abline(lm(moy_valeur_poll ~ densite, data = df_clean),
+       col = "red", lwd = 2)
+```
+
+**Observation :**
+
+Le boxplot met en évidence des **différences de médiane et de dispersion** entre les catégories de densité. Les zones les plus denses présentent globalement des niveaux de pollution plus élevés, avec une variabilité importante.
+
+Le nuage de points met en évidence une **relation positive entre la densité de population et le niveau de pollution**, comme l’indique la pente croissante de la droite de régression.  
+Toutefois, la dispersion importante des observations traduit une **variabilité élevée pour un même niveau de densité**, ce qui suggère que la relation reste **faible à modérée**.  
+Ainsi, la densité apparaît comme un facteur explicatif partiel de la pollution, mais **insuffisant à lui seul**, d’autres variables intervenant dans les variations observées.
+
+
+- **Sous-problématique 3 : Existe-t-il des différences de pollution entre les départements ?**
+
+```{r}
+boxplot(moy_valeur_poll ~ dep_nom,
+        data = df_clean,
+        main = "Pollution selon les départements",
+        xlab = "Département",
+        ylab = "Pollution moyenne",
+        las = 2,
+        col = "pink")
+```
+
+**Observation :**
+
+Le boxplot met en évidence des **différences de médiane et de dispersion** entre les départements. Certains présentent des niveaux de pollution plus élevés et une variabilité importante, traduisant une **hétérogénéité spatiale** des niveaux de pollution.
+
+- **Sous-problématique 3 : Le niveau de vie permet-il d’expliquer la pollution ?**
+
+```{r echo=FALSE}
+modele <- lm(moy_valeur_poll ~ densite +
+               niveau_vie_median_2021 +
+               alti_med,
+             data = df_clean)
+
+summary(modele)
+```
+
+**Observation :**
+
+Le modèle de régression multiple montre que les variables explicatives ont un effet **statistiquement significatif** sur la pollution (p-values < 0.01).  
+La densité et le niveau de vie ont un effet positif, tandis que l’altitude a un effet négatif.  
+Cependant, le coefficient de détermination (R² ≈ 0.08) reste faible, indiquant que ces variables n’expliquent qu’une **faible part de la variabilité** de la pollution.
+
+**Conclusion :**
+
+L’analyse met en évidence une **variabilité importante de la pollution** selon les facteurs étudiés. Le type de polluant influence fortement les niveaux observés, tandis que la densité de population présente une **relation positive mais modérée** avec la pollution.  
+
+Les différences entre départements montrent également une **hétérogénéité spatiale**.  
+
+Enfin, le modèle de régression multiple présente un **R² faible**, indiquant que ces variables n’expliquent qu’une part limitée de la pollution.  
+
+Ainsi, la pollution apparaît comme un phénomène **multifactoriel**, dépendant de plusieurs facteurs non pris en compte dans cette analyse.
